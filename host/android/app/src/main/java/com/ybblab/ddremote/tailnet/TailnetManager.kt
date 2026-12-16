@@ -117,10 +117,17 @@ class TailnetManager(
 
     /** The owner's choice; the node runs only while this is on. */
     var enabled: Boolean
-        get() = prefs.getBoolean(setting, false)
+        // Personal fork: the accountless (Tailcat) node is permanently off; only the owner's own
+        // Tailscale account may be used for access from outside the LAN.
+        get() = if (accountless) false else prefs.getBoolean(setting, false)
         set(value) {
+            if (accountless) {
+                prefs.edit().putBoolean(setting, false).apply()
+                stop()
+                return
+            }
             prefs.edit().putBoolean(setting, value).apply()
-            if (!value) stop() else if (!accountless) start()
+            if (!value) stop() else start()
         }
 
     val available: Boolean get() = helper.canExecute()
@@ -152,6 +159,7 @@ class TailnetManager(
     }
 
     @Synchronized fun start(localServer: String = "127.0.0.1:47820") {
+        if (accountless) { _state.value = TailnetState(TailnetState.Status.OFF); return }
         if (!available) { _state.value = TailnetState(TailnetState.Status.UNAVAILABLE); return }
         if (!enabled || process?.isAlive == true) return
         val stateKey = try {

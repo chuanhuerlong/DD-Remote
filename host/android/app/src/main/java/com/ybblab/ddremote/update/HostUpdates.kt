@@ -74,12 +74,12 @@ internal class HostUpdates(context: Context) {
     private val downloadLock = Mutex()
     private val current = MutableStateFlow(HostUpdateState(UpdateStatus.IDLE))
     val state = current.asStateFlow()
-    private val auto = MutableStateFlow(prefs.getBoolean("auto", true))
+    private val auto = MutableStateFlow(false) // Personal fork: updates are built and installed by hand.
     val autoCheck = auto.asStateFlow()
 
     fun setAuto(enabled: Boolean) {
-        prefs.edit { putBoolean("auto", enabled) }
-        auto.value = enabled
+        prefs.edit { putBoolean("auto", false) }
+        auto.value = false
     }
 
     fun wasAnnounced(version: String): Boolean = prefs.getString("announced", "") == version
@@ -88,6 +88,9 @@ internal class HostUpdates(context: Context) {
     }
 
     suspend fun check(automatic: Boolean = false): HostUpdateState = checkLock.withLock {
+        // Personal fork: never contact the upstream release feed.
+        current.value = HostUpdateState(UpdateStatus.UNSUPPORTED)
+        return@withLock current.value
         if (!localVersion.matches(installed)) {
             current.value = HostUpdateState(UpdateStatus.UNSUPPORTED)
             return@withLock current.value
@@ -148,6 +151,8 @@ internal class HostUpdates(context: Context) {
         .getOrElse { HostUpdateState(UpdateStatus.INVALID) }
 
     suspend fun download(release: HostRelease, progress: (Long, Int) -> Unit): ApkDownload = downloadLock.withLock {
+        // Personal fork: no in-app downloading or installing.
+        return@withLock ApkDownload.Failed
         withContext(Dispatchers.IO) {
             val dir = installer.directory
             if (!dir.isDirectory && !dir.mkdirs()) return@withContext ApkDownload.Failed

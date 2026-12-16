@@ -179,6 +179,8 @@ func (u *updateService) get(ctx context.Context, path string) (*http.Response, e
 }
 
 func (u *updateService) check(ctx context.Context, automatic bool) checkResult {
+	// Personal fork: never contact the upstream release feed; updates are installed by hand.
+	return checkResult{Status: "unsupported"}
 	u.mu.Lock()
 	if !localVersion.MatchString(u.version) {
 		u.mu.Unlock()
@@ -298,6 +300,9 @@ func (u *updateService) receive(ctx context.Context, tag, name string, asset rel
 }
 
 func (u *updateService) streamDownload(w http.ResponseWriter, r *http.Request) {
+	// Personal fork: no in-app downloading.
+	http.Error(w, "updates disabled", http.StatusForbidden)
+	return
 	if r.Method != http.MethodPost {
 		http.Error(w, "post only", http.StatusMethodNotAllowed)
 		return

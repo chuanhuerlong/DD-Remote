@@ -1,0 +1,80 @@
+# Personal fork build: only the two packages this fork is used for.
+# - Android host APK for the (rooted) phone. Without signing secrets this is a debug-signed APK:
+#   installable for testing, but a later build signed with a different key cannot upgrade it in
+#   place. Set DDREMOTE_KEYSTORE_BASE64 / DDREMOTE_KEYSTORE_PASSWORD / DDREMOTE_KEY_ALIAS /
+#   DDREMOTE_KEY_PASSWORD as repository secrets for a stable release signature.
+# - iOS controller IPA, unsigned: SideStore/AltStore signs it with the owner's Apple ID.
+name: Personal build (host APK + iPad IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Install the NDK the build pins
+        run: |
+          sdkmanager --install "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: controller/core/go.mod
+      - name: Signing key (only when the owner configured secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DDREMOTE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/personal.jks"
+            echo "DDREMOTE_KEYSTORE=$RUNNER_TEMP/personal.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing secrets configured: building a debug-signed APK for testing."
+          fi
+      - name: Build the Android host
+        env:
+          DDREMOTE_KEYSTORE_PASSWORD: ${{ secrets.DDREMOTE_KEYSTORE_PASSWORD }}
+          DDREMOTE_KEY_ALIAS: ${{ secrets.DDREMOTE_KEY_ALIAS }}
+          DDREMOTE_KEY_PASSWORD: ${{ secrets.DDREMOTE_KEY_PASSWORD }}
+        run: scripts/dist.sh android
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dd-remote-host-android
+          path: dist/**/*.apk
+          if-no-files-found: error
+
+  ios-controller:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: controller/core/go.mod
+      - name: Build the unsigned iOS controller IPA
+        run: scripts/dist.sh ios
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dd-remote-controller-ios
+          path: dist/**/*.ipa
+          if-no-files-found: error

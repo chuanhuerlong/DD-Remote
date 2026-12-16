@@ -29,27 +29,24 @@ enum class AccessMethod(val needsWifiToStart: Boolean, val recoversAfterReboot: 
 /** The chosen [AccessMethod], kept across restarts, and the privileged launchers. */
 class Access(context: Context) {
     private val prefs = context.getSharedPreferences("remote_settings", Context.MODE_PRIVATE)
-    private val _method = MutableStateFlow(
-        AccessMethod.entries.firstOrNull { it.name == prefs.getString(KEY_METHOD, null) } ?: AccessMethod.WIRELESS,
-    )
+    // Personal fork: root only. Wireless debugging, network ADB and Shizuku are not offered, and a
+    // method saved by an older build is ignored rather than restored.
+    private val _method = MutableStateFlow(AccessMethod.ROOT)
     val method: StateFlow<AccessMethod> = _method.asStateFlow()
     val root = RootShell(context)
     val shizuku = ShizukuShell(context)
 
     fun select(method: AccessMethod) {
-        prefs.edit().putString(KEY_METHOD, method.name).apply()
-        _method.value = method
+        // Personal fork: every selection is coerced to ROOT (see above).
+        prefs.edit().putString(KEY_METHOD, AccessMethod.ROOT.name).apply()
+        _method.value = AccessMethod.ROOT
     }
 
     /**
      * Runs [command] as the shell through the Root or Shizuku way. Null for the debugging ways, which the
      * app drives through its own ADB client.
      */
-    fun runPrivileged(command: String, timeoutMs: Long): Boolean? = when (_method.value) {
-        AccessMethod.ROOT -> root.shell(command, timeoutMs)
-        AccessMethod.SHIZUKU -> !shizuku.shell(command, timeoutMs).startsWith("[SHIZUKU_")
-        AccessMethod.WIRELESS, AccessMethod.NETWORK -> null
-    }
+    fun runPrivileged(command: String, timeoutMs: Long): Boolean? = root.shell(command, timeoutMs)
 
     private companion object {
         const val KEY_METHOD = "access_method"
